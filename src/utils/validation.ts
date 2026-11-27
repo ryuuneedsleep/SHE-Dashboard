@@ -24,6 +24,27 @@ export const loginSchema = z.object({
 
 export type LoginFormData = z.infer<typeof loginSchema>;
 
+export const dynamicOptionSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(2, 'Nama pilihan minimal 2 karakter')
+    .max(60, 'Nama pilihan maksimal 60 karakter')
+    .regex(/[a-zA-Z0-9]/, 'Nama pilihan harus mengandung huruf atau angka'),
+});
+
+export const dynamicRiskOptionSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(2, 'Nama pilihan minimal 2 karakter')
+    .max(60, 'Nama pilihan maksimal 60 karakter')
+    .regex(/[a-zA-Z0-9]/, 'Nama pilihan harus mengandung huruf atau angka'),
+  severityBand: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'], {
+    error: 'Pilih klasifikasi keparahan yang valid',
+  }),
+});
+
 export const findingFormSchema = z
   .object({
     // Reporter Information
@@ -53,45 +74,19 @@ export const findingFormSchema = z
       .string()
       .trim()
       .min(5, 'Deskripsi temuan minimal 5 karakter'),
-    findingCategory: z.enum(
-      [
-        'UNSAFE_CONDITION',
-        'UNSAFE_ACTION',
-        'IMPROVEMENT_OPPORTUNITY',
-        'Unsafe Condition',
-        'Unsafe Action',
-        'Improvement Opportunity',
-      ] as [string, ...string[]],
-      { error: 'Pilih kategori temuan yang valid' }
-    ),
+    findingCategory: z
+      .string()
+      .trim()
+      .min(1, 'Pilih kategori temuan yang valid'),
     hazardCategory: z
-      .enum([
-        'PHYSICAL',
-        'CHEMICAL',
-        'BIOLOGICAL',
-        'ERGONOMIC',
-        'ENVIRONMENTAL',
-        'Physical',
-        'Chemical',
-        'Biological',
-        'Ergonomic',
-        'Environmental',
-      ] as [string, ...string[]])
+      .string()
+      .trim()
       .optional()
       .or(z.literal('')),
-    riskLevel: z.enum(
-      [
-        'LOW',
-        'MEDIUM',
-        'HIGH',
-        'CRITICAL',
-        'Low',
-        'Medium',
-        'High',
-        'Critical',
-      ] as [string, ...string[]],
-      { error: 'Pilih tingkat risiko yang valid' }
-    ),
+    riskLevel: z
+      .string()
+      .trim()
+      .min(1, 'Pilih tingkat risiko yang valid'),
     findingDate: z
       .string()
       .min(1, 'Tanggal temuan wajib diisi'),

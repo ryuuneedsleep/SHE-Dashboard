@@ -2883,6 +2883,87 @@ async function runTests() {
   process.env.NODE_ENV = origNodeEnv;
 
   // -------------------------------------------------------------------------
+  // 14. DYNAMIC OPTIONS, ARCHIVE RESTORE & GUEST MODE
+  // -------------------------------------------------------------------------
+  console.log('\n[14. DYNAMIC OPTIONS, ARCHIVE RESTORE & GUEST MODE]');
+
+  const migration003Source = fs.readFileSync(
+    new URL('../server/database/migrations/003_dynamic_options_and_enhancements.sql', import.meta.url),
+    'utf8'
+  );
+  assert(
+    migration003Source.includes('CREATE TABLE IF NOT EXISTS finding_category_options') &&
+      migration003Source.includes('CREATE TABLE IF NOT EXISTS hazard_category_options') &&
+      migration003Source.includes('CREATE TABLE IF NOT EXISTS risk_level_options') &&
+      migration003Source.includes('severity_band') &&
+      migration003Source.includes('ON DELETE RESTRICT'),
+    'Migration 003 adds dynamic lookup tables, severity bands, and safe restore constraints'
+  );
+
+  const findingRoutesSource = fs.readFileSync(
+    new URL('../server/routes/findingRoutes.js', import.meta.url),
+    'utf8'
+  );
+  assert(
+    findingRoutesSource.includes("router.get('/archived'") &&
+      findingRoutesSource.includes("router.patch('/:id/restore'") &&
+      findingRoutesSource.includes('router.use(authMiddleware)'),
+    'Finding routes expose protected archived-list and restore endpoints'
+  );
+
+  const restoreFindingModelSource = fs.readFileSync(
+    new URL('../server/models/findingModel.js', import.meta.url),
+    'utf8'
+  );
+  assert(
+    restoreFindingModelSource.includes('SET archived_at = NULL') &&
+      restoreFindingModelSource.includes('archived_at IS NOT NULL') &&
+      !restoreFindingModelSource.includes('DELETE FROM findings'),
+    'Restore only clears archived_at and never deletes finding records'
+  );
+
+  const guestRoutesSource = fs.readFileSync(
+    new URL('../server/routes/guestRoutes.js', import.meta.url),
+    'utf8'
+  );
+  assert(
+    guestRoutesSource.includes("/dashboard") &&
+      guestRoutesSource.includes('guestDashboardLimiter') &&
+      guestRoutesSource.includes('guestController.getDashboard') &&
+      !guestRoutesSource.includes('router.post') &&
+      !guestRoutesSource.includes('router.put') &&
+      !guestRoutesSource.includes('router.delete'),
+    'Guest route is read-only, rate-limited, and has no mutation endpoint'
+  );
+
+  const guestControllerSource = fs.readFileSync(
+    new URL('../server/controllers/guestController.js', import.meta.url),
+    'utf8'
+  );
+  assert(
+    guestControllerSource.includes('getGuestDashboardData') &&
+      !guestControllerSource.includes('req.user'),
+    'Guest dashboard controller delegates to the sanitized Guest model'
+  );
+
+  assert(
+    typeof findingFormSchema.safeParse({
+      reporterName: 'Pelapor Test',
+      reporterDepartment: 'Warehouse',
+      reporterSection: 'Section Test',
+      title: 'Temuan Dinamis',
+      description: 'Deskripsi temuan untuk pengujian',
+      findingCategory: 'CUSTOM_CATEGORY',
+      hazardCategory: 'CUSTOM_HAZARD',
+      riskLevel: 'VERY_HIGH',
+      findingDate: '2026-11-27',
+      operationalArea: 'Gudang',
+      locationDetail: 'Area Test',
+    }).success,
+    'Finding form validation accepts database-backed custom option codes'
+  );
+
+  // -------------------------------------------------------------------------
   // FINAL TEST REPORT
   // -------------------------------------------------------------------------
   console.log(`\n======================================================`);

@@ -12,8 +12,11 @@ const router = Router();
 // All finding endpoints are strictly protected by authMiddleware
 router.use(authMiddleware);
 
-// GET /api/v1/findings - Paginated list, search, and filters
+// GET /api/v1/findings - Paginated active list, search, and filters
 router.get('/', findingController.getFindings);
+
+// GET /api/v1/findings/archived - Paginated archived findings list (MUST be declared before /:id)
+router.get('/archived', findingController.getArchivedFindings);
 
 // GET /api/v1/findings/:id - Single finding details with history and evidence
 router.get('/:id', findingController.getFindingById);
@@ -29,6 +32,9 @@ router.put('/:id/status', findingController.updateFindingStatus);
 
 // DELETE /api/v1/findings/:id - Soft archive finding
 router.delete('/:id', findingController.archiveFinding);
+
+// PATCH /api/v1/findings/:id/restore - Restore archived finding back to active list
+router.patch('/:id/restore', findingController.restoreFinding);
 
 // Evidence Management Endpoints (Strictly protected by Administrator authentication)
 router.post('/:id/evidence/upload-presign', findingController.uploadPresign);

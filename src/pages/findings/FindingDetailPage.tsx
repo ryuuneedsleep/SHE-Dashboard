@@ -192,7 +192,12 @@ export const FindingDetailPage: React.FC = () => {
               {finding.referenceNo}
             </span>
             <StatusBadge status={finding.status} size="md" />
-            <RiskBadge level={finding.riskLevel} size="md" />
+            <RiskBadge
+              level={finding.riskLevel}
+              label={finding.riskLevelLabel}
+              severityBand={finding.riskSeverityBand}
+              size="md"
+            />
           </div>
           <span className="text-xs text-[#666666] flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5" />
@@ -269,15 +274,24 @@ export const FindingDetailPage: React.FC = () => {
           <div className="space-y-2 text-xs">
             <div className="flex justify-between items-center">
               <span className="text-[#666666]">Kategori Temuan:</span>
-              <span className="font-semibold text-[#000000]">{formatCategoryLabel(finding.findingCategory)}</span>
+              <span className="font-semibold text-[#000000]">
+                {finding.findingCategoryLabel || formatCategoryLabel(finding.findingCategory)}
+              </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#666666]">Kategori Bahaya:</span>
-              <span className="font-semibold text-[#000000]">{formatHazardLabel(finding.hazardCategory)}</span>
+              <span className="font-semibold text-[#000000]">
+                {finding.hazardCategoryLabel || formatHazardLabel(finding.hazardCategory)}
+              </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#666666]">Tingkat Risiko:</span>
-              <RiskBadge level={finding.riskLevel} size="sm" />
+              <RiskBadge
+                level={finding.riskLevel}
+                label={finding.riskLevelLabel}
+                severityBand={finding.riskSeverityBand}
+                size="sm"
+              />
             </div>
           </div>
         </div>

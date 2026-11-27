@@ -3,13 +3,16 @@
  * Finding Types & Models
  */
 
+export type SeverityBand = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
 export type FindingCategory =
   | 'UNSAFE_CONDITION'
   | 'UNSAFE_ACTION'
   | 'IMPROVEMENT_OPPORTUNITY'
   | 'Unsafe Condition'
   | 'Unsafe Action'
-  | 'Improvement Opportunity';
+  | 'Improvement Opportunity'
+  | (string & {});
 
 export type HazardCategory =
   | 'PHYSICAL'
@@ -21,7 +24,8 @@ export type HazardCategory =
   | 'Chemical'
   | 'Biological'
   | 'Ergonomic'
-  | 'Environmental';
+  | 'Environmental'
+  | (string & {});
 
 export type RiskLevel =
   | 'LOW'
@@ -31,7 +35,8 @@ export type RiskLevel =
   | 'Low'
   | 'Medium'
   | 'High'
-  | 'Critical';
+  | 'Critical'
+  | (string & {});
 
 export type FindingStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
 
@@ -42,6 +47,26 @@ export type DepartmentOption =
   | 'SM'
   | 'QSHE & Jiritsuka'
   | 'Lain-lain';
+
+export interface DynamicOptionItem {
+  id?: string;
+  code: string;
+  value: string;
+  label: string;
+  isSystem?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export interface RiskLevelOptionItem extends DynamicOptionItem {
+  severityBand: SeverityBand;
+}
+
+export interface DynamicOptionsData {
+  findingCategories: DynamicOptionItem[];
+  hazardCategories: DynamicOptionItem[];
+  riskLevels: RiskLevelOptionItem[];
+}
 
 export interface FindingEvidence {
   id: string;
@@ -73,8 +98,12 @@ export interface FindingRecord {
   title: string;
   description: string;
   findingCategory: FindingCategory;
+  findingCategoryLabel?: string;
   hazardCategory?: HazardCategory;
+  hazardCategoryLabel?: string | null;
   riskLevel: RiskLevel;
+  riskLevelLabel?: string;
+  riskSeverityBand?: SeverityBand;
   findingDate: string;
 
   // Reporter Information (NO Noreg / Employee ID)
@@ -104,6 +133,7 @@ export interface FindingRecord {
   // Metadata
   createdAt: string;
   updatedAt: string;
+  archivedAt?: string | null;
   isArchived?: boolean;
 }
 
@@ -157,11 +187,18 @@ export const HAZARD_CATEGORY_OPTIONS = [
 ] as const;
 
 export const RISK_LEVEL_OPTIONS = [
-  { value: 'LOW', label: 'Low' },
-  { value: 'MEDIUM', label: 'Medium' },
-  { value: 'HIGH', label: 'High' },
-  { value: 'CRITICAL', label: 'Critical' },
+  { value: 'LOW', label: 'Low', severityBand: 'LOW' as SeverityBand },
+  { value: 'MEDIUM', label: 'Medium', severityBand: 'MEDIUM' as SeverityBand },
+  { value: 'HIGH', label: 'High', severityBand: 'HIGH' as SeverityBand },
+  { value: 'CRITICAL', label: 'Critical', severityBand: 'CRITICAL' as SeverityBand },
 ] as const;
+
+export const SEVERITY_BAND_OPTIONS: Array<{ value: SeverityBand; label: string }> = [
+  { value: 'LOW', label: 'Low (Rendah)' },
+  { value: 'MEDIUM', label: 'Medium (Sedang)' },
+  { value: 'HIGH', label: 'High (Tinggi)' },
+  { value: 'CRITICAL', label: 'Critical (Kritis)' },
+];
 
 export const DEPARTMENT_LIST: DepartmentOption[] = [
   'Warehouse',

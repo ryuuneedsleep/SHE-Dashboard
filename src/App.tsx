@@ -40,31 +40,33 @@ const AboutPage = lazy(() =>
 );
 
 /**
- * Root redirect: navigates to /dashboard if logged in, or /login if not.
+ * Root redirect: navigates to /dashboard if Admin or Guest active, or /login otherwise.
  */
 const RootRedirect: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isGuest, isLoading } = useAuth();
 
   if (isLoading) {
     return <PageLoadingFallback />;
   }
 
-  return <Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />;
+  return <Navigate to={isAuthenticated || isGuest ? '/dashboard' : '/login'} replace />;
 };
 
 /**
- * Authenticated Layout: displays Top Navbar, Main Content, and Fixed Bottom Navigation Bar
+ * Authenticated Layout: displays Top Navbar, Main Content, and Fixed Bottom Navigation Bar (Admin only)
  */
 const AuthenticatedLayout: React.FC = () => {
+  const { isGuest } = useAuth();
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#000000] antialiased selection:bg-[#9E2638] selection:text-white">
       <Navbar />
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-24">
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 ${isGuest ? 'pb-10' : 'pb-24'}`}>
         <Suspense fallback={<PageLoadingFallback />}>
           <Outlet />
         </Suspense>
       </main>
-      <BottomNavigationBar />
+      {!isGuest && <BottomNavigationBar />}
     </div>
   );
 };
@@ -80,15 +82,25 @@ export function App() {
           {/* Public Login Route */}
           <Route path="/login" element={<LoginPage />} />
 
-          {/* Protected App Routes */}
+          {/* Dashboard Route (Allowed for both Administrator and Read-Only Guest Mode) */}
           <Route
             element={
-              <ProtectedRoute>
+              <ProtectedRoute allowGuest={true}>
                 <AuthenticatedLayout />
               </ProtectedRoute>
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
+          </Route>
+
+          {/* Administrator-Only Protected App Routes */}
+          <Route
+            element={
+              <ProtectedRoute allowGuest={false}>
+                <AuthenticatedLayout />
+              </ProtectedRoute>
+            }
+          >
             <Route path="/findings" element={<FindingsManagementPage />} />
             <Route path="/findings/new" element={<CreateFindingPage />} />
             <Route path="/findings/:id" element={<FindingDetailPage />} />

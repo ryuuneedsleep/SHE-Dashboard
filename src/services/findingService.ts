@@ -23,33 +23,40 @@ export interface PaginatedFindingsResponse {
   };
 }
 
+function buildFindingsQuery(
+  filters?: FindingFilters,
+  pagination?: { page?: number; limit?: number }
+): string {
+  const params = new URLSearchParams();
+
+  if (pagination?.page) params.set('page', String(pagination.page));
+  if (pagination?.limit) params.set('limit', String(pagination.limit));
+
+  if (filters?.search) params.set('search', filters.search);
+  if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
+  if (filters?.riskLevel && filters.riskLevel !== 'ALL') params.set('risk_level', filters.riskLevel);
+  if (filters?.findingCategory && filters.findingCategory !== 'ALL')
+    params.set('finding_category', filters.findingCategory);
+  if (filters?.hazardCategory && filters.hazardCategory !== 'ALL')
+    params.set('hazard_category', filters.hazardCategory);
+  if (filters?.department && filters.department !== 'ALL') params.set('department', filters.department);
+  if (filters?.operationalArea && filters.operationalArea !== 'ALL')
+    params.set('operational_area', filters.operationalArea);
+  if (filters?.startDate) params.set('from_date', filters.startDate);
+  if (filters?.endDate) params.set('to_date', filters.endDate);
+
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
 export const findingService = {
   /**
-   * Fetch paginated and filtered findings list
+   * Fetch paginated and filtered active findings list
    */
   async getFindings(
     filters?: FindingFilters,
     pagination?: { page?: number; limit?: number }
   ): Promise<PaginatedFindingsResponse> {
-    const params = new URLSearchParams();
-
-    if (pagination?.page) params.set('page', String(pagination.page));
-    if (pagination?.limit) params.set('limit', String(pagination.limit));
-
-    if (filters?.search) params.set('search', filters.search);
-    if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
-    if (filters?.riskLevel && filters.riskLevel !== 'ALL') params.set('risk_level', filters.riskLevel);
-    if (filters?.findingCategory && filters.findingCategory !== 'ALL')
-      params.set('finding_category', filters.findingCategory);
-    if (filters?.hazardCategory && filters.hazardCategory !== 'ALL')
-      params.set('hazard_category', filters.hazardCategory);
-    if (filters?.department && filters.department !== 'ALL') params.set('department', filters.department);
-    if (filters?.operationalArea && filters.operationalArea !== 'ALL')
-      params.set('operational_area', filters.operationalArea);
-    if (filters?.startDate) params.set('from_date', filters.startDate);
-    if (filters?.endDate) params.set('to_date', filters.endDate);
-
-    const queryStr = params.toString() ? `?${params.toString()}` : '';
+    const queryStr = buildFindingsQuery(filters, pagination);
     const res = await fetch(`/api/v1/findings${queryStr}`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
@@ -59,6 +66,36 @@ export const findingService = {
     const payload = await res.json();
     if (!res.ok || !payload.success) {
       throw new Error(payload.message || 'Gagal memuat daftar temuan K3.');
+    }
+
+    return {
+      items: payload.data || [],
+      pagination: payload.pagination || {
+        page: 1,
+        limit: 10,
+        total: payload.data?.length || 0,
+        totalPages: 1,
+      },
+    };
+  },
+
+  /**
+   * Fetch paginated and filtered archived findings list
+   */
+  async getArchivedFindings(
+    filters?: FindingFilters,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<PaginatedFindingsResponse> {
+    const queryStr = buildFindingsQuery(filters, pagination);
+    const res = await fetch(`/api/v1/findings/archived${queryStr}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'include',
+    });
+
+    const payload = await res.json();
+    if (!res.ok || !payload.success) {
+      throw new Error(payload.message || 'Gagal memuat daftar arsip temuan K3.');
     }
 
     return {
@@ -209,6 +246,24 @@ export const findingService = {
   },
 
   /**
+   * Restore an archived finding back to active list
+   */
+  async restoreFinding(id: string): Promise<FindingRecord> {
+    const res = await fetch(`/api/v1/findings/${id}/restore`, {
+      method: 'PATCH',
+      headers: { Accept: 'application/json' },
+      credentials: 'include',
+    });
+
+    const payload = await res.json();
+    if (!res.ok || !payload.success || !payload.data) {
+      throw new Error(payload.message || 'Gagal mengembalikan temuan K3 dari arsip.');
+    }
+
+    return payload.data;
+  },
+
+  /**
    * Upload single evidence photo directly to Vercel Blob Private and confirm metadata in Neon
    */
   async uploadEvidence(
@@ -248,16 +303,16 @@ export const findingService = {
       }),
     });
 
-    const payload = await confirmRes.json();
-    if (!confirmRes.ok || !payload.success) {
-      throw new Error(payload.message || 'Gagal mengonfirmasi metadata bukti foto.');
+    const confirmPayload = await confirmRes.json();
+    if (!confirmRes.ok || !confirmPayload.success || !confirmPayload.data) {
+      throw new Error(confirmPayload.message || 'Gagal menyimpan metadata foto bukti.');
     }
 
-    return payload.data;
+    return confirmPayload.data;
   },
 
   /**
-   * Delete evidence photo from storage and database
+   * Delete evidence photo from Vercel Blob Private storage and Neon PostgreSQL
    */
   async deleteEvidence(findingId: string, evidenceId: string): Promise<boolean> {
     const res = await fetch(`/api/v1/findings/${findingId}/evidence/${evidenceId}`, {
@@ -268,7 +323,7 @@ export const findingService = {
 
     const payload = await res.json();
     if (!res.ok || !payload.success) {
-      throw new Error(payload.message || 'Gagal menghapus bukti foto.');
+      throw new Error(payload.message || 'Gagal menghapus foto bukti.');
     }
 
     return true;

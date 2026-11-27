@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { dashboardService } from '../services/dashboardService.ts';
-import type { DashboardData, DashboardFilters } from '../types/dashboard.ts';
+import { useAuth } from '../context/useAuth.ts';
+import type { DashboardData, DashboardFilters, GuestDashboardData } from '../types/dashboard.ts';
 import { DashboardHeader } from '../components/dashboard/DashboardHeader.tsx';
 import { DashboardFiltersBar } from '../components/dashboard/DashboardFilters.tsx';
 import { KPICard } from '../components/dashboard/KPICard.tsx';
@@ -21,7 +22,8 @@ import {
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const [data, setData] = useState<DashboardData | null>(null);
+  const { isGuest, exitGuestMode } = useAuth();
+  const [data, setData] = useState<DashboardData | GuestDashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,8 +39,14 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     let active = true;
 
-    dashboardService
-      .getDashboardData(filters)
+    const fetcher = isGuest
+      ? dashboardService.getGuestDashboardData({
+          startDate: filters.startDate,
+          endDate: filters.endDate,
+        })
+      : dashboardService.getDashboardData(filters);
+
+    fetcher
       .then((result) => {
         if (!active) return;
         setData(result);
@@ -62,13 +70,18 @@ export const DashboardPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [filters]);
+  }, [filters, isGuest]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     setError(null);
     try {
-      const result = await dashboardService.getDashboardData(filters);
+      const result = isGuest
+        ? await dashboardService.getGuestDashboardData({
+            startDate: filters.startDate,
+            endDate: filters.endDate,
+          })
+        : await dashboardService.getDashboardData(filters);
       setData(result);
       setLastUpdated(
         new Date().toLocaleTimeString('id-ID', {
@@ -93,6 +106,11 @@ export const DashboardPage: React.FC = () => {
     });
   };
 
+  const handleExitGuest = () => {
+    exitGuestMode();
+    navigate('/login', { replace: true });
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -100,6 +118,8 @@ export const DashboardPage: React.FC = () => {
         lastUpdated={lastUpdated || 'Menghubungkan...'}
         isRefreshing={isRefreshing}
         onRefresh={handleManualRefresh}
+        isGuest={isGuest}
+        onExitGuest={handleExitGuest}
       />
 
       {/* Filters Bar */}
@@ -107,6 +127,7 @@ export const DashboardPage: React.FC = () => {
         filters={filters}
         onChange={setFilters}
         onReset={handleResetFilters}
+        isGuest={isGuest}
       />
 
       {/* Error State */}
@@ -141,7 +162,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       ) : data ? (
         <>
-          {/* KPI Cards (5 Cards) */}
+          {/* KPI Cards (5 Cards — non-clickable in Guest Mode) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <KPICard
               title="Total Findings"
@@ -150,7 +171,7 @@ export const DashboardPage: React.FC = () => {
               icon={<ClipboardList className="w-5 h-5" />}
               iconBgColor="bg-[#F7F8FA] text-[#333333]"
               accentColor="border-l-[#333333]"
-              onClick={() => navigate('/findings')}
+              onClick={isGuest ? undefined : () => navigate('/findings')}
             />
             <KPICard
               title="Open Findings"
@@ -159,7 +180,7 @@ export const DashboardPage: React.FC = () => {
               icon={<AlertCircle className="w-5 h-5" />}
               iconBgColor="bg-[#FFFBEB] text-[#D97706]"
               accentColor="border-l-[#D97706]"
-              onClick={() => navigate('/findings')}
+              onClick={isGuest ? undefined : () => navigate('/findings')}
             />
             <KPICard
               title="In Progress"
@@ -168,7 +189,7 @@ export const DashboardPage: React.FC = () => {
               icon={<Clock className="w-5 h-5" />}
               iconBgColor="bg-[#EFF6FF] text-[#2563EB]"
               accentColor="border-l-[#2563EB]"
-              onClick={() => navigate('/findings')}
+              onClick={isGuest ? undefined : () => navigate('/findings')}
             />
             <KPICard
               title="Closed"
@@ -177,7 +198,7 @@ export const DashboardPage: React.FC = () => {
               icon={<CheckCircle2 className="w-5 h-5" />}
               iconBgColor="bg-[#F0FDF4] text-[#16A34A]"
               accentColor="border-l-[#16A34A]"
-              onClick={() => navigate('/findings')}
+              onClick={isGuest ? undefined : () => navigate('/findings')}
             />
             <div className="col-span-2 sm:col-span-1">
               <KPICard
@@ -187,22 +208,24 @@ export const DashboardPage: React.FC = () => {
                 icon={<ShieldAlert className="w-5 h-5" />}
                 iconBgColor="bg-[#FEF2F2] text-[#DC2626]"
                 accentColor="border-l-[#DC2626]"
-                onClick={() => navigate('/findings')}
+                onClick={isGuest ? undefined : () => navigate('/findings')}
               />
             </div>
           </div>
 
-          {/* Quick Action Button */}
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => navigate('/findings/new')}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#9E2638] hover:bg-[#7F1F2E] text-white rounded-[4px] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Buat Laporan Temuan K3</span>
-            </button>
-          </div>
+          {/* Quick Action Button (Administrator only) */}
+          {!isGuest && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => navigate('/findings/new')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#9E2638] hover:bg-[#7F1F2E] text-white rounded-[4px] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Buat Laporan Temuan K3</span>
+              </button>
+            </div>
+          )}
 
           {data.kpis.totalFindings === 0 ? (
             <div className="p-8 text-center bg-white rounded-[6px] border border-[#E5E7EB] space-y-3">
@@ -211,7 +234,7 @@ export const DashboardPage: React.FC = () => {
               </div>
               <h3 className="text-sm font-bold text-[#000000]">Belum Ada Temuan K3 Tercatat</h3>
               <p className="text-xs text-[#666666] max-w-md mx-auto">
-                Belum ada temuan K3 aktif untuk filter yang dipilih. Silakan buat temuan K3 baru untuk mulai mencatat insiden dan kondisi bahaya.
+                Belum ada temuan K3 aktif untuk filter yang dipilih.
               </p>
             </div>
           ) : (
@@ -225,8 +248,8 @@ export const DashboardPage: React.FC = () => {
                 <CategoryDistributionChart data={data.categoryDistribution} />
               </div>
 
-              {/* Recent Findings (Top 5) */}
-              <RecentActivityFeed findings={data.recentFindings} />
+              {/* Recent Findings (Top 5 — sanitized in Guest Mode) */}
+              <RecentActivityFeed findings={data.recentFindings} isGuest={isGuest} />
             </>
           )}
         </>

@@ -1,17 +1,24 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { findingService } from '../../services/findingService.ts';
 import { findingFormSchema, type FindingFormData } from '../../utils/validation.ts';
-import type { FindingEvidence, DepartmentOption, FindingCategory, HazardCategory, RiskLevel } from '../../types/finding.ts';
+import type {
+  FindingEvidence,
+  DepartmentOption,
+  FindingCategory,
+  HazardCategory,
+  RiskLevel,
+  SeverityBand,
+} from '../../types/finding.ts';
 import {
   DEPARTMENT_LIST,
-  FINDING_CATEGORY_OPTIONS,
-  HAZARD_CATEGORY_OPTIONS,
-  RISK_LEVEL_OPTIONS,
   OPERATIONAL_AREA_LIST,
 } from '../../types/finding.ts';
+import { useFindingOptions } from '../../hooks/useFindingOptions.ts';
+import { DynamicSelect } from '../../components/common/DynamicSelect.tsx';
+import { AddOptionModal } from '../../components/common/AddOptionModal.tsx';
 import { EvidenceUploadField } from '../../components/findings/EvidenceUploadField.tsx';
 import {
   ArrowLeft,
@@ -23,12 +30,26 @@ import {
   Camera,
 } from 'lucide-react';
 
+type ActiveOptionModal = 'findingCategory' | 'hazardCategory' | 'riskLevel' | null;
+
 export const CreateFindingPage: React.FC = () => {
   const navigate = useNavigate();
   const [evidences, setEvidences] = useState<FindingEvidence[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<ActiveOptionModal>(null);
+  const [optionFeedback, setOptionFeedback] = useState<string | null>(null);
+
+  const {
+    findingCategories,
+    hazardCategories,
+    riskLevels,
+    isLoadingOptions,
+    addFindingCategory,
+    addHazardCategory,
+    addRiskLevel,
+  } = useFindingOptions();
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -36,6 +57,7 @@ export const CreateFindingPage: React.FC = () => {
     register,
     handleSubmit,
     control,
+    setValue,
     formState: { errors },
   } = useForm<FindingFormData>({
     resolver: zodResolver(findingFormSchema),
@@ -47,9 +69,9 @@ export const CreateFindingPage: React.FC = () => {
       reporterSection: '',
       title: '',
       description: '',
-      findingCategory: 'Unsafe Condition',
-      hazardCategory: 'Physical',
-      riskLevel: 'Medium',
+      findingCategory: 'UNSAFE_CONDITION',
+      hazardCategory: 'PHYSICAL',
+      riskLevel: 'MEDIUM',
       operationalArea: 'Warehouse Area A',
       locationDetail: '',
       correctiveAction: '',
@@ -58,6 +80,23 @@ export const CreateFindingPage: React.FC = () => {
   });
 
   const selectedDepartment = useWatch({ control, name: 'reporterDepartment' });
+
+  const handleCreateOption = async (label: string, severityBand?: SeverityBand) => {
+    if (activeModal === 'findingCategory') {
+      const created = await addFindingCategory(label);
+      setValue('findingCategory', created.value, { shouldValidate: true });
+      setOptionFeedback(`Kategori temuan "${created.label}" berhasil ditambahkan.`);
+    } else if (activeModal === 'hazardCategory') {
+      const created = await addHazardCategory(label);
+      setValue('hazardCategory', created.value, { shouldValidate: true });
+      setOptionFeedback(`Kategori bahaya "${created.label}" berhasil ditambahkan.`);
+    } else if (activeModal === 'riskLevel') {
+      const created = await addRiskLevel(label, severityBand || 'MEDIUM');
+      setValue('riskLevel', created.value, { shouldValidate: true });
+      setOptionFeedback(`Tingkat risiko "${created.label}" berhasil ditambahkan.`);
+    }
+    setTimeout(() => setOptionFeedback(null), 3500);
+  };
 
   const onSubmit = async (data: FindingFormData) => {
     setIsSubmitting(true);
@@ -103,6 +142,30 @@ export const CreateFindingPage: React.FC = () => {
     }
   };
 
+  const modalMeta: Record<
+    Exclude<ActiveOptionModal, null>,
+    { title: string; fieldLabel: string; placeholder: string; showSeverityBand: boolean }
+  > = {
+    findingCategory: {
+      title: 'Tambah Kategori Temuan Baru',
+      fieldLabel: 'Nama Kategori Temuan',
+      placeholder: 'Contoh: Near Miss, Environmental Hazard',
+      showSeverityBand: false,
+    },
+    hazardCategory: {
+      title: 'Tambah Kategori Bahaya Baru',
+      fieldLabel: 'Nama Kategori Bahaya',
+      placeholder: 'Contoh: Radiation, Electrical, Fire',
+      showSeverityBand: false,
+    },
+    riskLevel: {
+      title: 'Tambah Tingkat Risiko Baru',
+      fieldLabel: 'Nama Tingkat Risiko',
+      placeholder: 'Contoh: Very High, Moderate, Extreme',
+      showSeverityBand: true,
+    },
+  };
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       {/* Header */}
@@ -133,6 +196,13 @@ export const CreateFindingPage: React.FC = () => {
         </div>
       )}
 
+      {optionFeedback && (
+        <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-[4px] text-[#15803D] text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#16A34A]" />
+          <span>{optionFeedback}</span>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         {/* Section 1: Reporter Information */}
         <div className="bg-white rounded-[6px] border border-[#E5E7EB] shadow-xs p-5 space-y-4">
@@ -142,7 +212,6 @@ export const CreateFindingPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Reporter Name */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Nama Pelapor <span className="text-[#DC2626]">*</span>
@@ -158,7 +227,6 @@ export const CreateFindingPage: React.FC = () => {
               )}
             </div>
 
-            {/* Department */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Departemen Pelapor <span className="text-[#DC2626]">*</span>
@@ -178,7 +246,6 @@ export const CreateFindingPage: React.FC = () => {
               )}
             </div>
 
-            {/* Other Department Name (if Lain-lain) */}
             {selectedDepartment === 'Lain-lain' && (
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[#333333] mb-1">
@@ -196,7 +263,6 @@ export const CreateFindingPage: React.FC = () => {
               </div>
             )}
 
-            {/* Reporter Section / Area */}
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Section / Area Pelapor <span className="text-[#DC2626]">*</span>
@@ -222,7 +288,6 @@ export const CreateFindingPage: React.FC = () => {
           </div>
 
           <div className="space-y-4">
-            {/* Title */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Judul Temuan <span className="text-[#DC2626]">*</span>
@@ -238,7 +303,6 @@ export const CreateFindingPage: React.FC = () => {
               )}
             </div>
 
-            {/* Description */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Deskripsi Temuan <span className="text-[#DC2626]">*</span>
@@ -255,59 +319,71 @@ export const CreateFindingPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Finding Category */}
+              {/* Dynamic Finding Category */}
               <div>
                 <label className="block text-xs font-semibold text-[#333333] mb-1">
                   Kategori Temuan <span className="text-[#DC2626]">*</span>
                 </label>
-                <select
-                  {...register('findingCategory')}
-                  className="w-full text-xs text-[#000000] rounded-[4px] border border-[#E5E7EB] py-2 px-3 bg-white focus:outline-none focus:border-[#9E2638] focus:ring-1 focus:ring-[#9E2638]"
-                >
-                  {FINDING_CATEGORY_OPTIONS.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  name="findingCategory"
+                  control={control}
+                  render={({ field }) => (
+                    <DynamicSelect
+                      value={field.value}
+                      options={findingCategories}
+                      onChange={field.onChange}
+                      onAddNew={() => setActiveModal('findingCategory')}
+                      disabled={isLoadingOptions || isSubmitting}
+                      placeholder="Pilih Kategori Temuan"
+                    />
+                  )}
+                />
                 {errors.findingCategory && (
                   <p className="text-[11px] text-[#DC2626] mt-1">{errors.findingCategory.message}</p>
                 )}
               </div>
 
-              {/* Hazard Category (Optional) */}
+              {/* Dynamic Hazard Category (Optional) */}
               <div>
                 <label className="block text-xs font-semibold text-[#333333] mb-1">
                   Kategori Bahaya (Opsional)
                 </label>
-                <select
-                  {...register('hazardCategory')}
-                  className="w-full text-xs text-[#000000] rounded-[4px] border border-[#E5E7EB] py-2 px-3 bg-white focus:outline-none focus:border-[#9E2638] focus:ring-1 focus:ring-[#9E2638]"
-                >
-                  <option value="">Pilih Kategori Bahaya</option>
-                  {HAZARD_CATEGORY_OPTIONS.map((h) => (
-                    <option key={h.value} value={h.value}>
-                      {h.label}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  name="hazardCategory"
+                  control={control}
+                  render={({ field }) => (
+                    <DynamicSelect
+                      value={field.value || ''}
+                      options={hazardCategories}
+                      onChange={field.onChange}
+                      onAddNew={() => setActiveModal('hazardCategory')}
+                      allowEmpty={true}
+                      emptyLabel="Pilih Kategori Bahaya"
+                      disabled={isLoadingOptions || isSubmitting}
+                    />
+                  )}
+                />
               </div>
 
-              {/* Risk Level */}
+              {/* Dynamic Risk Level */}
               <div>
                 <label className="block text-xs font-semibold text-[#333333] mb-1">
                   Tingkat Risiko <span className="text-[#DC2626]">*</span>
                 </label>
-                <select
-                  {...register('riskLevel')}
-                  className="w-full text-xs text-[#000000] rounded-[4px] border border-[#E5E7EB] py-2 px-3 bg-white focus:outline-none focus:border-[#9E2638] focus:ring-1 focus:ring-[#9E2638]"
-                >
-                  {RISK_LEVEL_OPTIONS.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  name="riskLevel"
+                  control={control}
+                  render={({ field }) => (
+                    <DynamicSelect
+                      value={field.value}
+                      options={riskLevels}
+                      onChange={field.onChange}
+                      onAddNew={() => setActiveModal('riskLevel')}
+                      disabled={isLoadingOptions || isSubmitting}
+                      placeholder="Pilih Tingkat Risiko"
+                    />
+                  )}
+                />
                 {errors.riskLevel && (
                   <p className="text-[11px] text-[#DC2626] mt-1">{errors.riskLevel.message}</p>
                 )}
@@ -339,7 +415,6 @@ export const CreateFindingPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Operational Area */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Area Operasional <span className="text-[#DC2626]">*</span>
@@ -359,7 +434,6 @@ export const CreateFindingPage: React.FC = () => {
               )}
             </div>
 
-            {/* Location Detail */}
             <div>
               <label className="block text-xs font-semibold text-[#333333] mb-1">
                 Detail Lokasi <span className="text-[#DC2626]">*</span>
@@ -444,6 +518,19 @@ export const CreateFindingPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      {/* Add Dynamic Option Dialog */}
+      {activeModal && (
+        <AddOptionModal
+          isOpen={true}
+          title={modalMeta[activeModal].title}
+          fieldLabel={modalMeta[activeModal].fieldLabel}
+          placeholder={modalMeta[activeModal].placeholder}
+          showSeverityBand={modalMeta[activeModal].showSeverityBand}
+          onClose={() => setActiveModal(null)}
+          onSubmit={handleCreateOption}
+        />
+      )}
     </div>
   );
 };

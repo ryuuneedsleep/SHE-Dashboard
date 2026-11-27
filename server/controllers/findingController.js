@@ -4,6 +4,7 @@
  */
 
 import { findingModel } from '../models/findingModel.js';
+import { optionModel } from '../models/optionModel.js';
 import {
   blobService,
   ALLOWED_EVIDENCE_MIME_TYPES,
@@ -22,100 +23,86 @@ const VALID_DEPARTMENTS = new Set([
   'Lain-lain',
 ]);
 
-const CATEGORY_MAP = {
-  'unsafe condition': 'UNSAFE_CONDITION',
-  'unsafe_condition': 'UNSAFE_CONDITION',
-  'unsafe action': 'UNSAFE_ACTION',
-  'unsafe_action': 'UNSAFE_ACTION',
-  'improvement opportunity': 'IMPROVEMENT_OPPORTUNITY',
-  'improvement_opportunity': 'IMPROVEMENT_OPPORTUNITY',
-};
+function extractListQueryParams(query = {}) {
+  const {
+    page = 1,
+    limit = 10,
+    search,
+    status,
+    risk_level,
+    riskLevel,
+    finding_category,
+    findingCategory,
+    hazard_category,
+    hazardCategory,
+    department,
+    operational_area,
+    operationalArea,
+    from_date,
+    startDate,
+    to_date,
+    endDate,
+    sort_by,
+    sort_dir,
+  } = query;
 
-const HAZARD_MAP = {
-  'physical': 'PHYSICAL',
-  'chemical': 'CHEMICAL',
-  'biological': 'BIOLOGICAL',
-  'ergonomic': 'ERGONOMIC',
-  'environmental': 'ENVIRONMENTAL',
-};
-
-const RISK_MAP = {
-  'low': 'LOW',
-  'medium': 'MEDIUM',
-  'high': 'HIGH',
-  'critical': 'CRITICAL',
-};
-
-function normalizeCategory(val) {
-  if (!val || typeof val !== 'string') return null;
-  const clean = val.trim().toLowerCase();
-  return CATEGORY_MAP[clean] || null;
-}
-
-function normalizeHazard(val) {
-  if (!val || typeof val !== 'string') return null;
-  const clean = val.trim().toLowerCase();
-  return HAZARD_MAP[clean] || null;
-}
-
-function normalizeRisk(val) {
-  if (!val || typeof val !== 'string') return null;
-  const clean = val.trim().toLowerCase();
-  return RISK_MAP[clean] || null;
+  return {
+    page,
+    limit,
+    search,
+    status: status?.toUpperCase(),
+    risk_level: risk_level || riskLevel,
+    finding_category: finding_category || findingCategory,
+    hazard_category: hazard_category || hazardCategory,
+    department,
+    operational_area: operational_area || operationalArea,
+    from_date: from_date || startDate,
+    to_date: to_date || endDate,
+    sort_by,
+    sort_dir,
+  };
 }
 
 export const findingController = {
   /**
    * GET /api/v1/findings
-   * Fetch paginated list of findings with search and filters
+   * Fetch paginated list of active findings with search and filters
    */
   async getFindings(req, res, next) {
     try {
-      const {
-        page = 1,
-        limit = 10,
-        search,
-        status,
-        risk_level,
-        riskLevel,
-        finding_category,
-        findingCategory,
-        hazard_category,
-        hazardCategory,
-        department,
-        operational_area,
-        operationalArea,
-        from_date,
-        startDate,
-        to_date,
-        endDate,
-        sort_by,
-        sort_dir,
-      } = req.query;
-
-      const normCat = normalizeCategory(finding_category || findingCategory);
-      const normRisk = normalizeRisk(risk_level || riskLevel);
-      const normHazard = normalizeHazard(hazard_category || hazardCategory);
-
+      const filters = extractListQueryParams(req.query);
       const result = await findingModel.getFindings({
-        page,
-        limit,
-        search,
-        status: status?.toUpperCase(),
-        risk_level: normRisk || (risk_level?.toUpperCase()),
-        finding_category: normCat || (finding_category?.toUpperCase()),
-        hazard_category: normHazard || (hazard_category?.toUpperCase()),
-        department,
-        operational_area: operational_area || operationalArea,
-        from_date: from_date || startDate,
-        to_date: to_date || endDate,
-        sort_by,
-        sort_dir,
+        ...filters,
+        archivedOnly: false,
       });
 
       return res.status(200).json({
         success: true,
         message: 'Daftar temuan K3 berhasil diambil.',
+        data: result.items,
+        pagination: result.pagination,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  /**
+   * GET /api/v1/findings/archived
+   * Fetch paginated list of archived findings with search and filters
+   */
+  async getArchivedFindings(req, res, next) {
+    try {
+      const filters = extractListQueryParams(req.query);
+      const result = await findingModel.getFindings({
+        ...filters,
+        sort_by: filters.sort_by || 'archived_at',
+        archivedOnly: true,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: 'Daftar arsip temuan K3 berhasil diambil.',
         data: result.items,
         pagination: result.pagination,
       });
@@ -218,8 +205,8 @@ export const findingController = {
         });
       }
 
-      // Category validation
-      const finding_category = normalizeCategory(rawCategory);
+      // Dynamic Category validation against lookup options
+      const finding_category = await optionModel.resolveFindingCategory(rawCategory);
       if (!finding_category) {
         return res.status(400).json({
           success: false,
@@ -228,20 +215,21 @@ export const findingController = {
         });
       }
 
-      // Risk level validation
-      const risk_level = normalizeRisk(rawRisk);
-      if (!risk_level) {
+      // Dynamic Risk Level validation against lookup options
+      const resolvedRisk = await optionModel.resolveRiskLevel(rawRisk);
+      if (!resolvedRisk) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_RISK_LEVEL',
           message: 'Tingkat risiko tidak valid.',
         });
       }
+      const risk_level = resolvedRisk.code;
 
-      // Hazard category (optional)
+      // Dynamic Hazard category (optional)
       let hazard_category = null;
-      if (rawHazard && rawHazard !== 'ALL') {
-        hazard_category = normalizeHazard(rawHazard);
+      if (rawHazard && rawHazard !== 'ALL' && String(rawHazard).trim() !== '') {
+        hazard_category = await optionModel.resolveHazardCategory(rawHazard);
         if (!hazard_category) {
           return res.status(400).json({
             success: false,
@@ -358,7 +346,7 @@ export const findingController = {
         reporter_other_department = null;
       }
 
-      const finding_category = normalizeCategory(rawCategory);
+      const finding_category = await optionModel.resolveFindingCategory(rawCategory);
       if (!finding_category) {
         return res.status(400).json({
           success: false,
@@ -367,18 +355,19 @@ export const findingController = {
         });
       }
 
-      const risk_level = normalizeRisk(rawRisk);
-      if (!risk_level) {
+      const resolvedRisk = await optionModel.resolveRiskLevel(rawRisk);
+      if (!resolvedRisk) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_RISK_LEVEL',
           message: 'Tingkat risiko tidak valid.',
         });
       }
+      const risk_level = resolvedRisk.code;
 
       let hazard_category = null;
       if (rawHazard && rawHazard !== 'ALL' && String(rawHazard).trim() !== '') {
-        hazard_category = normalizeHazard(rawHazard);
+        hazard_category = await optionModel.resolveHazardCategory(rawHazard);
         if (!hazard_category) {
           return res.status(400).json({
             success: false,
@@ -579,6 +568,51 @@ export const findingController = {
       return res.status(200).json({
         success: true,
         message: 'Temuan K3 berhasil diarsipkan.',
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  /**
+   * PATCH /api/v1/findings/:id/restore
+   * Restore an archived finding back to the active findings list without altering status, history, or evidence
+   */
+  async restoreFinding(req, res, next) {
+    try {
+      const { id } = req.params;
+
+      if (!id || !UUID_REGEX.test(id)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_ID',
+          message: 'Format ID temuan tidak valid.',
+        });
+      }
+
+      const restored = await findingModel.restoreFinding(id);
+      if (restored) {
+        return res.status(200).json({
+          success: true,
+          message: 'Temuan K3 berhasil dikembalikan ke daftar aktif.',
+          data: restored,
+        });
+      }
+
+      // Check whether the record does not exist or is already active (handles repeated restore safely)
+      const state = await findingModel.getFindingArchiveStateById(id);
+      if (!state) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_FOUND',
+          message: 'Temuan K3 tidak ditemukan.',
+        });
+      }
+
+      return res.status(409).json({
+        success: false,
+        code: 'ALREADY_ACTIVE',
+        message: 'Temuan K3 sudah berada pada daftar aktif (tidak sedang diarsipkan).',
       });
     } catch (err) {
       return next(err);
@@ -926,8 +960,6 @@ export const findingController = {
       try {
         await blobService.deleteBlob(evidence.blob_pathname);
       } catch (blobErr) {
-        // If blob is already not found or 404, it is already gone from storage, so safe to proceed.
-        // If it's an unexpected outage / network failure, abort to keep metadata safe for retry.
         const isNotFound =
           blobErr?.status === 404 ||
           blobErr?.code === 'not_found' ||

@@ -4,24 +4,26 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, type LoginFormData } from '../utils/validation.ts';
 import { useAuth } from '../context/useAuth.ts';
-import { Mail, Lock, AlertCircle, ArrowRight } from 'lucide-react';
+import { Mail, Lock, AlertCircle, ArrowRight, Eye } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, isAuthenticated } = useAuth();
+  const { login, enterGuestMode, isAuthenticated, isGuest } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const from =
     (location.state as { from?: { pathname: string } })?.from?.pathname || '/dashboard';
 
-  // If already authenticated, redirect immediately
+  // If already authenticated as Admin or active in Guest Mode, redirect immediately
   useEffect(() => {
     if (isAuthenticated) {
       navigate(from, { replace: true });
+    } else if (isGuest) {
+      navigate('/dashboard', { replace: true });
     }
-  }, [isAuthenticated, navigate, from]);
+  }, [isAuthenticated, isGuest, navigate, from]);
 
   const {
     register,
@@ -55,6 +57,11 @@ export const LoginPage: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleGuestLogin = () => {
+    enterGuestMode();
+    navigate('/dashboard', { replace: true });
   };
 
   return (
@@ -127,6 +134,26 @@ export const LoginPage: React.FC = () => {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+
+          {/* Divider */}
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-grow border-t border-[#E5E7EB]" />
+            <span className="shrink-0 mx-3 text-[11px] font-semibold text-[#666666] tracking-wider">
+              ATAU
+            </span>
+            <div className="flex-grow border-t border-[#E5E7EB]" />
+          </div>
+
+          {/* Guest Mode Entry Button */}
+          <button
+            type="button"
+            onClick={handleGuestLogin}
+            disabled={isSubmitting}
+            className="w-full py-2.5 px-4 bg-white hover:bg-[#F7F8FA] text-[#333333] border border-[#E5E7EB] rounded-[4px] text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            <Eye className="w-4 h-4 text-[#9E2638]" />
+            <span>Masuk sebagai Guest</span>
+          </button>
         </div>
       </div>
     </div>

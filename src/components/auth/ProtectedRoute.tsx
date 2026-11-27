@@ -5,21 +5,38 @@ import { PageLoadingFallback } from '../common/PageLoadingFallback.tsx';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
+  allowGuest?: boolean;
 }
 
-export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
+/**
+ * Route protection guard enforcing clear separation between:
+ * - Administrator Authenticated (full access)
+ * - Guest Mode (Dashboard read-only; redirected to /dashboard if accessing Admin routes)
+ * - Unauthenticated (redirected to /login)
+ */
+export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
+  children,
+  allowGuest = false,
+}) => {
   const location = useLocation();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isGuest, isLoading } = useAuth();
 
   if (isLoading) {
     return <PageLoadingFallback />;
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+  if (isAuthenticated) {
+    return <>{children}</>;
   }
 
-  return <>{children}</>;
+  if (isGuest) {
+    if (allowGuest) {
+      return <>{children}</>;
+    }
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <Navigate to="/login" state={{ from: location }} replace />;
 };
 
 export default ProtectedRoute;
