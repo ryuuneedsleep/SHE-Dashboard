@@ -37,6 +37,18 @@ const DYNAMIC_CATEGORY_PALETTE = [
   '#4F46E5',
 ];
 
+async function isLookupTableAvailable(tableName) {
+  try {
+    const rows = await sql.query(
+      `SELECT to_regclass($1) IS NOT NULL AS available;`,
+      [`public.${tableName}`]
+    );
+    return Boolean(rows[0]?.available);
+  } catch {
+    return false;
+  }
+}
+
 function buildFilterClause({ department = '', operational_area = '', from_date = '', to_date = '' }) {
   const conditions = ['f.archived_at IS NULL'];
   const params = [];
@@ -72,6 +84,31 @@ function buildFilterClause({ department = '', operational_area = '', from_date =
  * Supports dynamic options from lookup tables and severity_band-based High Risk KPI calculation.
  */
 async function computeDashboardAggregations(whereClause, params) {
+  const availabilityRows = await Promise.all([
+    sql.query(`SELECT to_regclass('public.risk_level_options') IS NOT NULL AS available;`).catch(() => [{ available: false }]),
+    sql.query(`SELECT to_regclass('public.finding_category_options') IS NOT NULL AS available;`).catch(() => [{ available: false }]),
+  ]);
+  const riskOptionsAvailable = Boolean(availabilityRows[0][0]?.available);
+  const findingCategoryOptionsAvailable = Boolean(availabilityRows[1][0]?.available);
+  const riskJoin = riskOptionsAvailable
+    ? 'LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)'
+    : '';
+  const categoryJoin = findingCategoryOptionsAvailable
+    ? 'LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)'
+    : '';
+  const riskSeverityExpression = riskOptionsAvailable
+    ? `COALESCE(rlo.severity_band,
+          CASE
+            WHEN UPPER(f.risk_level) IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL') THEN UPPER(f.risk_level)
+            ELSE 'LOW'
+          END)`
+    : `CASE
+            WHEN UPPER(f.risk_level) IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL') THEN UPPER(f.risk_level)
+            ELSE 'LOW'
+          END`;
+  const riskSelect = riskOptionsAvailable ? 'MAX(rlo.label) AS label, MAX(rlo.severity_band) AS severity_band,' : "INITCAP(REPLACE(f.risk_level, '_', ' ')) AS label, NULL::text AS severity_band,";
+  const categorySelect = findingCategoryOptionsAvailable ? 'MAX(fco.label) AS label,' : "INITCAP(REPLACE(f.finding_category, '_', ' ')) AS label,";
+
   // 1. KPI Cards Aggregation (High Risk includes all risk options with severity_band HIGH or CRITICAL)
   const kpiSql = `
     SELECT
@@ -80,16 +117,10 @@ async function computeDashboardAggregations(whereClause, params) {
       COUNT(*) FILTER (WHERE f.status = 'IN_PROGRESS')::int AS in_progress_findings,
       COUNT(*) FILTER (WHERE f.status = 'CLOSED')::int AS closed_findings,
       COUNT(*) FILTER (
-        WHERE COALESCE(
-          rlo.severity_band,
-          CASE
-            WHEN UPPER(f.risk_level) IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL') THEN UPPER(f.risk_level)
-            ELSE 'LOW'
-          END
-        ) IN ('HIGH', 'CRITICAL')
+        WHERE ${riskSeverityExpression} IN ('HIGH', 'CRITICAL')
       )::int AS high_risk_findings
     FROM findings f
-    LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)
+    ${riskJoin}
     ${whereClause};
   `;
   const kpiRows = await sql.query(kpiSql, params);
@@ -108,40 +139,43 @@ async function computeDashboardAggregations(whereClause, params) {
   const riskSql = `
     SELECT
       f.risk_level,
-      MAX(rlo.label) AS label,
-      MAX(rlo.severity_band) AS severity_band,
+      ${riskSelect}
       COUNT(*)::int AS count
     FROM findings f
-    LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)
+    ${riskJoin}
     ${whereClause}
     GROUP BY f.risk_level;
   `;
 
   const [riskRows, activeRiskOptionsRows, catRows, activeCategoryOptionsRows] = await Promise.all([
     sql.query(riskSql, params),
-    sql.query(
-      `SELECT code, label, severity_band
-       FROM risk_level_options
-       WHERE is_active = TRUE
-       ORDER BY sort_order ASC, created_at ASC, label ASC;`
-    ).catch(() => []),
+    riskOptionsAvailable
+      ? sql.query(
+          `SELECT code, label, severity_band
+           FROM risk_level_options
+           WHERE is_active = TRUE
+           ORDER BY sort_order ASC, created_at ASC, label ASC;`
+        ).catch(() => [])
+      : Promise.resolve([]),
     sql.query(
       `SELECT
          f.finding_category,
-         MAX(fco.label) AS label,
+         ${categorySelect}
          COUNT(*)::int AS count
        FROM findings f
-       LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)
+       ${categoryJoin}
        ${whereClause}
        GROUP BY f.finding_category;`,
       params
     ),
-    sql.query(
-      `SELECT code, label
-       FROM finding_category_options
-       WHERE is_active = TRUE
-       ORDER BY sort_order ASC, created_at ASC, label ASC;`
-    ).catch(() => []),
+    findingCategoryOptionsAvailable
+      ? sql.query(
+          `SELECT code, label
+           FROM finding_category_options
+           WHERE is_active = TRUE
+           ORDER BY sort_order ASC, created_at ASC, label ASC;`
+        ).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
   // Merge active risk options with any historical risk levels present in findings
@@ -344,16 +378,25 @@ export const dashboardModel = {
     const aggregations = await computeDashboardAggregations(whereClause, params);
 
     // 5. Recent Findings (top 5 matching active filters)
+    const [categoryAvailable, hazardAvailable, riskAvailable] = await Promise.all([
+      isLookupTableAvailable('finding_category_options'),
+      isLookupTableAvailable('hazard_category_options'),
+      isLookupTableAvailable('risk_level_options'),
+    ]);
+    const recentCategorySelect = categoryAvailable ? 'fco.label AS finding_category_label,' : 'NULL::text AS finding_category_label,';
+    const recentHazardSelect = hazardAvailable ? 'hco.label AS hazard_category_label,' : 'NULL::text AS hazard_category_label,';
+    const recentRiskSelect = riskAvailable
+      ? 'rlo.label AS risk_level_label, rlo.severity_band AS risk_severity_band'
+      : 'NULL::text AS risk_level_label, NULL::text AS risk_severity_band';
     const recentSql = `
       SELECT f.*,
-             fco.label AS finding_category_label,
-             hco.label AS hazard_category_label,
-             rlo.label AS risk_level_label,
-             rlo.severity_band AS risk_severity_band
+             ${recentCategorySelect}
+             ${recentHazardSelect}
+             ${recentRiskSelect}
       FROM findings f
-      LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)
-      LEFT JOIN hazard_category_options hco ON LOWER(hco.code) = LOWER(f.hazard_category)
-      LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)
+      ${categoryAvailable ? 'LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)' : ''}
+      ${hazardAvailable ? 'LEFT JOIN hazard_category_options hco ON LOWER(hco.code) = LOWER(f.hazard_category)' : ''}
+      ${riskAvailable ? 'LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)' : ''}
       ${whereClause}
       ORDER BY f.finding_date DESC, f.created_at DESC
       LIMIT 5;
@@ -382,19 +425,23 @@ export const dashboardModel = {
     const aggregations = await computeDashboardAggregations(whereClause, params);
 
     // Strictly query ONLY allowlisted non-sensitive columns for Guest Recent Findings
+    const [categoryAvailable, riskAvailable] = await Promise.all([
+      isLookupTableAvailable('finding_category_options'),
+      isLookupTableAvailable('risk_level_options'),
+    ]);
     const guestRecentSql = `
       SELECT
         f.reference_no,
         f.finding_category,
-        fco.label AS finding_category_label,
+        ${categoryAvailable ? 'fco.label' : 'NULL::text'} AS finding_category_label,
         f.status,
         f.risk_level,
-        rlo.label AS risk_level_label,
-        rlo.severity_band AS risk_severity_band,
+        ${riskAvailable ? 'rlo.label' : 'NULL::text'} AS risk_level_label,
+        ${riskAvailable ? 'rlo.severity_band' : 'NULL::text'} AS risk_severity_band,
         f.finding_date
       FROM findings f
-      LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)
-      LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)
+      ${categoryAvailable ? 'LEFT JOIN finding_category_options fco ON LOWER(fco.code) = LOWER(f.finding_category)' : ''}
+      ${riskAvailable ? 'LEFT JOIN risk_level_options rlo ON LOWER(rlo.code) = LOWER(f.risk_level)' : ''}
       ${whereClause}
       ORDER BY f.finding_date DESC, f.created_at DESC
       LIMIT 5;

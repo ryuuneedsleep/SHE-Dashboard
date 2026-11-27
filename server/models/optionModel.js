@@ -110,33 +110,43 @@ export const optionModel = {
         })),
       };
     }
+    try {
+      const [catRows, hazRows, riskRows] = await Promise.all([
+        sql.query(
+          `SELECT id, code, label, is_system, is_active, sort_order, created_at
+           FROM finding_category_options
+           WHERE is_active = TRUE
+           ORDER BY sort_order ASC, created_at ASC, label ASC;`
+        ),
+        sql.query(
+          `SELECT id, code, label, is_system, is_active, sort_order, created_at
+           FROM hazard_category_options
+           WHERE is_active = TRUE
+           ORDER BY sort_order ASC, created_at ASC, label ASC;`
+        ),
+        sql.query(
+          `SELECT id, code, label, severity_band, is_system, is_active, sort_order, created_at
+           FROM risk_level_options
+           WHERE is_active = TRUE
+           ORDER BY sort_order ASC, created_at ASC, label ASC;`
+        ),
+      ]);
 
-    const [catRows, hazRows, riskRows] = await Promise.all([
-      sql.query(
-        `SELECT id, code, label, is_system, is_active, sort_order, created_at
-         FROM finding_category_options
-         WHERE is_active = TRUE
-         ORDER BY sort_order ASC, created_at ASC, label ASC;`
-      ),
-      sql.query(
-        `SELECT id, code, label, is_system, is_active, sort_order, created_at
-         FROM hazard_category_options
-         WHERE is_active = TRUE
-         ORDER BY sort_order ASC, created_at ASC, label ASC;`
-      ),
-      sql.query(
-        `SELECT id, code, label, severity_band, is_system, is_active, sort_order, created_at
-         FROM risk_level_options
-         WHERE is_active = TRUE
-         ORDER BY sort_order ASC, created_at ASC, label ASC;`
-      ),
-    ]);
-
-    return {
-      findingCategories: catRows.map((r) => formatOptionRow(r, false)),
-      hazardCategories: hazRows.map((r) => formatOptionRow(r, false)),
-      riskLevels: riskRows.map((r) => formatOptionRow(r, true)),
-    };
+      return {
+        findingCategories: catRows.map((r) => formatOptionRow(r, false)),
+        hazardCategories: hazRows.map((r) => formatOptionRow(r, false)),
+        riskLevels: riskRows.map((r) => formatOptionRow(r, true)),
+      };
+    } catch (err) {
+      if (err?.message?.includes('does not exist') || err?.code === '42P01') {
+        return {
+          findingCategories: DEFAULT_FINDING_CATEGORIES.map((o) => ({ ...o, value: o.code, isActive: true })),
+          hazardCategories: DEFAULT_HAZARD_CATEGORIES.map((o) => ({ ...o, value: o.code, isActive: true })),
+          riskLevels: DEFAULT_RISK_LEVELS.map((o) => ({ ...o, value: o.code, isActive: true })),
+        };
+      }
+      throw err;
+    }
   },
 
   /**

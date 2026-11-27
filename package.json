@@ -9,6 +9,7 @@
     "start:api": "node server/index.js",
     "db:check": "node server/scripts/checkDatabase.js",
     "db:seed:findings": "node server/scripts/seedDemoFindings.js",
+    "db:migrate:003:test": "node server/scripts/runMigration003.js",
     "admin:create": "node server/scripts/createAdmin.js",
     "build": "tsc -b && vite build",
     "test": "node --experimental-strip-types test/test-verification.ts",
